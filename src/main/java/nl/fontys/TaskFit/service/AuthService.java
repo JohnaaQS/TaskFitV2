@@ -16,21 +16,27 @@ import nl.fontys.TaskFit.repository.ClientProfileRepository;
 import nl.fontys.TaskFit.repository.FreelancerProfileRepository;
 import nl.fontys.TaskFit.repository.UserRepository;
 
+
+
+
 @Service
 public class AuthService {
     private final UserRepository userRepository;
     private final ClientProfileRepository clientProfileRepository;
     private final FreelancerProfileRepository freelancerProfileRepository;
     private final PasswordEncoder passwordEncoder;
+    private final TokenService tokenService;
 
     public AuthService(UserRepository userRepository,
                        ClientProfileRepository clientProfileRepository,
                        FreelancerProfileRepository freelancerProfileRepository,
-                       PasswordEncoder passwordEncoder) {
+                       PasswordEncoder passwordEncoder,
+                       TokenService tokenService) {
         this.userRepository = userRepository;
         this.clientProfileRepository = clientProfileRepository;
         this.freelancerProfileRepository = freelancerProfileRepository;
         this.passwordEncoder = passwordEncoder;
+        this.tokenService = tokenService;
     }
 
     // User en leeg profiel worden samen opgeslagen of samen teruggedraaid.
@@ -58,7 +64,7 @@ public class AuthService {
         return user;
     }
 
-    public User login(String email, String password) {
+    public String login(String email, String password) {
         User user = userRepository.findByEmail(normalizeEmail(email))
                 .orElseThrow(() -> new InvalidCredentialsException("Invalid email or password"));
 
@@ -67,7 +73,7 @@ public class AuthService {
             throw new InvalidCredentialsException("Invalid email or password");
         }
 
-        return user;
+        return tokenService.generate(user);
     }
 
     private String normalizeEmail(String email) {

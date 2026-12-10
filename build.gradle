@@ -34,4 +34,5 @@ dependencies {
 
 tasks.named('test') {
 	useJUnitPlatform()
+	environment 'JWT_SECRET', 'QR4Gd1QLNBSulNj0B10TdTJ+w5j1PseYHKAaxgrxnlaY8TF7iONHXsWcn+qNpj/l'
 }

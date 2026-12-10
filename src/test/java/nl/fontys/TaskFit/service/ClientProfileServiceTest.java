@@ -1,116 +1,112 @@
 package nl.fontys.TaskFit.service;
 
-import nl.fontys.TaskFit.model.ClientProfile;
-import nl.fontys.TaskFit.model.User;
-import nl.fontys.TaskFit.model.Role;
 import nl.fontys.TaskFit.exception.NotAClientException;
 import nl.fontys.TaskFit.exception.UserNotFoundException;
-
-import org.junit.jupiter.api.BeforeEach;
+import nl.fontys.TaskFit.model.ClientProfile;
+import nl.fontys.TaskFit.model.Role;
+import nl.fontys.TaskFit.model.User;
+import nl.fontys.TaskFit.repository.ClientProfileRepository;
+import nl.fontys.TaskFit.repository.UserRepository;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InjectMocks;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.*;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertSame;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
+@ExtendWith(MockitoExtension.class)
 class ClientProfileServiceTest {
 
-    private UserService userService;
+    @Mock
+    private UserRepository userRepository;
+
+    @Mock
+    private ClientProfileRepository clientProfileRepository;
+
+    @InjectMocks
     private ClientProfileService service;
 
-    // Zorgt dat elke test met nieuwe, lege services begint.
-    @BeforeEach
-    void setUp() {
-        userService = new UserService();
-        service = new ClientProfileService(userService);
+    // Hulpmethode, zodat je de User-constructor maar op één plek hoeft aan te passen.
+    private User createUser(Role role) {
+        return new User("Test", "hash", "test@example.com", role);
     }
 
     @Test
-    void saveProfile_newClient_createsProfile() {
-        // Arrange: registreer een client en maak een bedrijfsprofiel.
-        User user = userService.register(
-                new User("Johnny", "test123", "johnny@jqsdigital.nl", Role.Client)
-        );
+    void saveProfile_throwsUserNotFound_whenUserDoesNotExist() {
+        UUID id = UUID.randomUUID();
+        when(userRepository.findById(id)).thenReturn(Optional.empty());
 
-        UUID userId = user.getId();
+        assertThrows(UserNotFoundException.class,
+                () -> service.saveProfile(id, new ClientProfile(id, "Bedrijf", "Weert")));
+    }
 
-        ClientProfile profile = new ClientProfile(
-                userId, "JQS Digital", "Eindhoven"
-        );
+    @Test
+    void saveProfile_throwsNotAClient_whenUserIsFreelancer() {
+        User freelancer = createUser(Role.Freelancer);
+        UUID id = freelancer.getId();
+        when(userRepository.findById(id)).thenReturn(Optional.of(freelancer));
 
-        // Act: sla het profiel op.
-        SaveProfileResult result = service.saveProfile(userId, profile);
+        assertThrows(NotAClientException.class,
+                () -> service.saveProfile(id, new ClientProfile(id, "Bedrijf", "Weert")));
 
-        // Assert: controleer of het profiel nieuw is aangemaakt.
+        // Er mag niets opgeslagen zijn.
+        verify(clientProfileRepository, never()).save(any());
+    }
+
+    @Test
+    void saveProfile_throwsIllegalArgument_whenUserIdsDoNotMatch() {
+        User client = createUser(Role.Client);
+        UUID id = client.getId();
+        when(userRepository.findById(id)).thenReturn(Optional.of(client));
+
+        ClientProfile profileOfSomeoneElse =
+                new ClientProfile(UUID.randomUUID(), "Bedrijf", "Weert");
+
+        assertThrows(IllegalArgumentException.class,
+                () -> service.saveProfile(id, profileOfSomeoneElse));
+
+        verify(clientProfileRepository, never()).save(any());
+    }
+
+    @Test
+    void saveProfile_marksAsCreated_whenNoProfileExistsYet() {
+        User client = createUser(Role.Client);
+        UUID id = client.getId();
+        ClientProfile profile = new ClientProfile(id, "Bedrijf", "Weert");
+        when(userRepository.findById(id)).thenReturn(Optional.of(client));
+        when(clientProfileRepository.existsById(id)).thenReturn(false);
+        when(clientProfileRepository.save(profile)).thenReturn(profile);
+
+        SaveProfileResult result = service.saveProfile(id, profile);
+
         assertTrue(result.created());
         assertSame(profile, result.profile());
-        assertEquals("JQS Digital", result.profile().getCompanyName());
-        assertEquals("Eindhoven", result.profile().getLocation());
+        verify(clientProfileRepository).save(profile);
     }
 
     @Test
-    void saveProfile_existingClient_updatesProfile() {
-        // Arrange: registreer een client met een bestaand profiel.
-        User user = userService.register(
-                new User("Johnny", "test123", "johnny@jqsdigital.nl", Role.Client)
-        );
+    void saveProfile_marksAsUpdated_whenProfileAlreadyExists() {
+        User client = createUser(Role.Client);
+        UUID id = client.getId();
+        ClientProfile profile = new ClientProfile(id, "Nieuw bedrijf", "Eindhoven");
+        when(userRepository.findById(id)).thenReturn(Optional.of(client));
+        when(clientProfileRepository.existsById(id)).thenReturn(true);
+        when(clientProfileRepository.save(profile)).thenReturn(profile);
 
-        UUID userId = user.getId();
+        SaveProfileResult result = service.saveProfile(id, profile);
 
-        ClientProfile firstProfile = new ClientProfile(
-                userId, "JQS Digital", "Eindhoven"
-        );
-
-        service.saveProfile(userId, firstProfile);
-
-        // Maak een aangepast profiel voor dezelfde gebruiker.
-        ClientProfile updatedProfile = new ClientProfile(
-                userId, "JQS Digital V2", "Amsterdam"
-        );
-
-        // Act: vervang het bestaande profiel.
-        SaveProfileResult result = service.saveProfile(userId, updatedProfile);
-
-        // Assert: controleer of het profiel bijgewerkt is.
         assertFalse(result.created());
-        assertSame(updatedProfile, result.profile());
-        assertEquals("JQS Digital V2", result.profile().getCompanyName());
-        assertEquals("Amsterdam", result.profile().getLocation());
-    }
-
-    @Test
-    void saveProfile_userNotFound_throwsUserNotFoundException() {
-        // Arrange: gebruik een ID dat niet bij een gebruiker hoort.
-        UUID userId = UUID.randomUUID();
-
-        ClientProfile profile = new ClientProfile(
-                userId, "JQS Digital", "Eindhoven"
-        );
-
-        // Act + Assert: onbekende gebruiker moet een exception geven.
-        assertThrows(
-                UserNotFoundException.class,
-                () -> service.saveProfile(userId, profile)
-        );
-    }
-
-    @Test
-    void saveProfile_userNotClient_throwsNotAClientException() {
-        // Arrange: registreer een freelancer in plaats van een client.
-        User user = userService.register(
-                new User("Johnny", "test123", "johnny@jqsdigital.nl", Role.Freelancer)
-        );
-
-        UUID userId = user.getId();
-
-        ClientProfile profile = new ClientProfile(
-                userId, "JQS Digital", "Eindhoven"
-        );
-
-        // Act + Assert: een freelancer mag geen clientprofiel hebben.
-        assertThrows(
-                NotAClientException.class,
-                () -> service.saveProfile(userId, profile)
-        );
+        verify(clientProfileRepository).save(profile);
     }
 }
