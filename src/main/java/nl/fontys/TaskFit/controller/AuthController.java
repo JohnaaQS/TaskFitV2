@@ -5,6 +5,8 @@ import nl.fontys.TaskFit.dto.UserResponse;
 import nl.fontys.TaskFit.model.User;
 import nl.fontys.TaskFit.service.AuthService;
 
+import jakarta.validation.Valid;
+
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -23,7 +25,7 @@ public class AuthController {
     }
 
     @PostMapping("/register")
-    public ResponseEntity<UserResponse> register(@RequestBody UserRequest request) {
+    public ResponseEntity<UserResponse> register(@Valid @RequestBody UserRequest request) {
         User savedUser = authService.register(
                 request.name(),
                 request.email(),
