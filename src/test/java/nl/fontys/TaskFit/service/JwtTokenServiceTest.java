@@ -5,6 +5,8 @@ import javax.crypto.SecretKey;
 import io.jsonwebtoken.security.Keys;
 import nl.fontys.TaskFit.model.Role;
 import nl.fontys.TaskFit.model.User;
+import nl.fontys.TaskFit.exception.InvalidTokenException;
+import nl.fontys.TaskFit.security.AuthenticatedUser;
 import java.util.UUID;
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -69,4 +71,59 @@ class JwtTokenServiceTest {
             .compact();
         // Act + Assert: parsen met jouw sleutel gooit een JwtException
         assertThrows(JwtException.class, () -> parse(token));    }
+
+    @Test
+    void parseToken_validToken_returnsUserIdAndRole() {
+        // Arrange
+        User user = new User("Test", "hash", "test@example.com", Role.Freelancer);
+        String token = service.generate(user);
+
+        // Act
+        AuthenticatedUser result = service.parse(token);
+
+        // Assert
+        assertEquals(user.getId(), result.userId());
+        assertEquals(Role.Freelancer, result.role());
+    }
+
+    @Test
+    void parseToken_otherKey_throwsInvalidToken() {
+        // Arrange: geldig gevormd token, maar met een andere sleutel ondertekend
+        SecretKey otherKey = Keys.hmacShaKeyFor("thisIsADifferentTestKeyForJWTSigning0987654321".getBytes(StandardCharsets.UTF_8));
+        String token = Jwts.builder()
+                .subject(UUID.randomUUID().toString())
+                .claim("role", "Client")
+                .signWith(otherKey)
+                .compact();
+
+        // Act + Assert
+        assertThrows(InvalidTokenException.class, () -> service.parse(token));
+    }
+
+    @Test
+    void parseToken_expiredToken_throwsInvalidToken() {
+        // Arrange: service waarvan tokens al verlopen zijn op het moment van maken
+        JwtTokenService expiredService = new JwtTokenService(secret, -1000);
+        String token = expiredService.generate(new User("Test", "hash", "test@example.com", Role.Client));
+
+        // Act + Assert
+        assertThrows(InvalidTokenException.class, () -> service.parse(token));
+    }
+
+    @Test
+    void parseToken_garbage_throwsInvalidToken() {
+        assertThrows(InvalidTokenException.class, () -> service.parse("dit-is-geen-jwt"));
+    }
+
+    @Test
+    void parseToken_missingRole_throwsInvalidToken() {
+        // Arrange: juiste sleutel, maar zonder rol-claim
+        String token = Jwts.builder()
+                .subject(UUID.randomUUID().toString())
+                .signWith(key)
+                .compact();
+
+        // Act + Assert
+        assertThrows(InvalidTokenException.class, () -> service.parse(token));
+    }
 }

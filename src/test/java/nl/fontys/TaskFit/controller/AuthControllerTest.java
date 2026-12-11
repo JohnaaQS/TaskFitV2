@@ -18,6 +18,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import nl.fontys.TaskFit.model.Role;
 import nl.fontys.TaskFit.model.User;
 import nl.fontys.TaskFit.service.AuthService;
+import nl.fontys.TaskFit.service.TokenService;
 
 // Laadt alleen de web-laag (controller + GlobalExceptionHandler), de service is een mock.
 @WebMvcTest(AuthController.class)
@@ -28,6 +29,10 @@ class AuthControllerTest {
 
     @MockitoBean
     private AuthService authService;
+
+    // Nodig omdat de AuthInterceptor (web-laag) een TokenService vraagt.
+    @MockitoBean
+    private TokenService tokenService;
 
     @Test
     void register_validRequest_returns201() throws Exception {
