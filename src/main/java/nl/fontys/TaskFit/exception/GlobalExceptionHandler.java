@@ -31,6 +31,15 @@ public class GlobalExceptionHandler {
                 .body(Map.of("message", ex.getMessage()));
     }
 
+    // Geeft 403 als iemand het profiel van een ander probeert aan te passen.
+    @ExceptionHandler(NotProfileOwnerException.class)
+    public ResponseEntity<Map<String, String>> handleNotProfileOwner(
+            NotProfileOwnerException ex) {
+
+        return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                .body(Map.of("message", ex.getMessage()));
+    }
+
     // Geeft 409 als het e-mailadres al bestaat.
     @ExceptionHandler(EmailAlreadyExistsException.class)
     public ResponseEntity<Map<String, String>> handleEmailAlreadyExists(

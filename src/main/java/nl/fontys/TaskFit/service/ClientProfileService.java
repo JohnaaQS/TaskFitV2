@@ -1,6 +1,7 @@
 package nl.fontys.TaskFit.service;
 
 import nl.fontys.TaskFit.exception.NotAClientException;
+import nl.fontys.TaskFit.exception.NotProfileOwnerException;
 import nl.fontys.TaskFit.exception.UserNotFoundException;
 import nl.fontys.TaskFit.model.ClientProfile;
 import nl.fontys.TaskFit.model.Role;
@@ -24,28 +25,27 @@ public class ClientProfileService {
         this.clientProfileRepository = clientProfileRepository;
     }
 
+    // callerId = wie er ingelogd is (uit het token), userId = wiens profiel uit de URL.
     @Transactional
-    public SaveProfileResult saveProfile(UUID userId, ClientProfile profile) {
+    public ClientProfile saveProfile(UUID callerId, UUID userId,
+                                     String companyName, String location) {
+
+        // Je mag alleen je eigen bedrijfsgegevens aanpassen (anders 403).
+        // Dit staat vóór de zoekactie, zodat niet te zien is welke ids bestaan.
+        if (!callerId.equals(userId)) {
+            throw new NotProfileOwnerException("You can only change your own company details");
+        }
 
         // Zoek de gebruiker op.
         User user = userRepository.findById(userId)
                 .orElseThrow(() -> new UserNotFoundException("User not found"));
 
-        // Alleen Client-gebruikers mogen een profiel hebben (anders 403).
+        // Alleen Client-gebruikers mogen bedrijfsgegevens hebben (anders 403).
         if (user.getRole() != Role.Client) {
-            throw new NotAClientException("User is not a client");
+            throw new NotAClientException("Only clients can add company details");
         }
 
-        // Controleer of de userId overeenkomt.
-        if (!userId.equals(profile.getUserId())) {
-            throw new IllegalArgumentException("Profile userId does not match");
-        }
-
-        // Eerst kijken of er al een profiel is, daarna pas opslaan.
-        boolean created = !clientProfileRepository.existsById(userId);
-        ClientProfile saved = clientProfileRepository.save(profile);
-
-        // Geef het profiel en de aanmaakstatus terug aan de controller.
-        return new SaveProfileResult(saved, created);
+        // Het profiel bestaat al sinds de registratie; save() werkt het bij.
+        return clientProfileRepository.save(new ClientProfile(userId, companyName, location));
     }
 }

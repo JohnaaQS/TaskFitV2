@@ -1,6 +1,7 @@
 package nl.fontys.TaskFit.service;
 
 import nl.fontys.TaskFit.exception.NotAClientException;
+import nl.fontys.TaskFit.exception.NotProfileOwnerException;
 import nl.fontys.TaskFit.exception.UserNotFoundException;
 import nl.fontys.TaskFit.model.ClientProfile;
 import nl.fontys.TaskFit.model.Role;
@@ -9,6 +10,7 @@ import nl.fontys.TaskFit.repository.ClientProfileRepository;
 import nl.fontys.TaskFit.repository.UserRepository;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -16,10 +18,9 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import java.util.Optional;
 import java.util.UUID;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
-import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -43,12 +44,25 @@ class ClientProfileServiceTest {
     }
 
     @Test
+    void saveProfile_throwsNotProfileOwner_whenCallerIsSomeoneElse() {
+        UUID otherUserId = UUID.randomUUID();
+        UUID callerId = UUID.randomUUID();
+
+        assertThrows(NotProfileOwnerException.class,
+                () -> service.saveProfile(callerId, otherUserId, "Bedrijf", "Weert"));
+
+        // Niet opgezocht en niets opgeslagen.
+        verify(userRepository, never()).findById(any());
+        verify(clientProfileRepository, never()).save(any());
+    }
+
+    @Test
     void saveProfile_throwsUserNotFound_whenUserDoesNotExist() {
         UUID id = UUID.randomUUID();
         when(userRepository.findById(id)).thenReturn(Optional.empty());
 
         assertThrows(UserNotFoundException.class,
-                () -> service.saveProfile(id, new ClientProfile(id, "Bedrijf", "Weert")));
+                () -> service.saveProfile(id, id, "Bedrijf", "Weert"));
     }
 
     @Test
@@ -57,56 +71,32 @@ class ClientProfileServiceTest {
         UUID id = freelancer.getId();
         when(userRepository.findById(id)).thenReturn(Optional.of(freelancer));
 
-        assertThrows(NotAClientException.class,
-                () -> service.saveProfile(id, new ClientProfile(id, "Bedrijf", "Weert")));
+        NotAClientException ex = assertThrows(NotAClientException.class,
+                () -> service.saveProfile(id, id, "Bedrijf", "Weert"));
+
+        // Melding zoals in de acceptatiecriteria van US1.3.
+        assertEquals("Only clients can add company details", ex.getMessage());
 
         // Er mag niets opgeslagen zijn.
         verify(clientProfileRepository, never()).save(any());
     }
 
     @Test
-    void saveProfile_throwsIllegalArgument_whenUserIdsDoNotMatch() {
+    void saveProfile_savesCompanyDetails_forOwnClientProfile() {
         User client = createUser(Role.Client);
         UUID id = client.getId();
         when(userRepository.findById(id)).thenReturn(Optional.of(client));
+        when(clientProfileRepository.save(any())).thenAnswer(inv -> inv.getArgument(0));
 
-        ClientProfile profileOfSomeoneElse =
-                new ClientProfile(UUID.randomUUID(), "Bedrijf", "Weert");
+        ClientProfile result = service.saveProfile(id, id, "Bouw BV", "Eindhoven");
 
-        assertThrows(IllegalArgumentException.class,
-                () -> service.saveProfile(id, profileOfSomeoneElse));
-
-        verify(clientProfileRepository, never()).save(any());
-    }
-
-    @Test
-    void saveProfile_marksAsCreated_whenNoProfileExistsYet() {
-        User client = createUser(Role.Client);
-        UUID id = client.getId();
-        ClientProfile profile = new ClientProfile(id, "Bedrijf", "Weert");
-        when(userRepository.findById(id)).thenReturn(Optional.of(client));
-        when(clientProfileRepository.existsById(id)).thenReturn(false);
-        when(clientProfileRepository.save(profile)).thenReturn(profile);
-
-        SaveProfileResult result = service.saveProfile(id, profile);
-
-        assertTrue(result.created());
-        assertSame(profile, result.profile());
-        verify(clientProfileRepository).save(profile);
-    }
-
-    @Test
-    void saveProfile_marksAsUpdated_whenProfileAlreadyExists() {
-        User client = createUser(Role.Client);
-        UUID id = client.getId();
-        ClientProfile profile = new ClientProfile(id, "Nieuw bedrijf", "Eindhoven");
-        when(userRepository.findById(id)).thenReturn(Optional.of(client));
-        when(clientProfileRepository.existsById(id)).thenReturn(true);
-        when(clientProfileRepository.save(profile)).thenReturn(profile);
-
-        SaveProfileResult result = service.saveProfile(id, profile);
-
-        assertFalse(result.created());
-        verify(clientProfileRepository).save(profile);
+        // Controleer wat er echt naar de database gaat.
+        ArgumentCaptor<ClientProfile> captor = ArgumentCaptor.forClass(ClientProfile.class);
+        verify(clientProfileRepository).save(captor.capture());
+        ClientProfile saved = captor.getValue();
+        assertEquals(id, saved.getUserId());
+        assertEquals("Bouw BV", saved.getCompanyName());
+        assertEquals("Eindhoven", saved.getLocation());
+        assertSame(saved, result);
     }
 }

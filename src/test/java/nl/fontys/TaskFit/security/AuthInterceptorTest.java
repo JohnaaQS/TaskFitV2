@@ -27,7 +27,6 @@ import nl.fontys.TaskFit.model.Role;
 import nl.fontys.TaskFit.model.User;
 import nl.fontys.TaskFit.service.AuthService;
 import nl.fontys.TaskFit.service.ClientProfileService;
-import nl.fontys.TaskFit.service.SaveProfileResult;
 import nl.fontys.TaskFit.service.TokenService;
 
 // Test de interceptor via echte requests op een beschermd en een open endpoint.
@@ -59,7 +58,7 @@ class AuthInterceptorTest {
                 .andExpect(jsonPath("$.message").exists());
 
         // De controller mag niet bereikt worden.
-        verify(clientProfileService, never()).saveProfile(any(), any());
+        verify(clientProfileService, never()).saveProfile(any(), any(), any(), any());
     }
 
     @Test
@@ -82,15 +81,15 @@ class AuthInterceptorTest {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.message").value("Invalid or expired token"));
 
-        verify(clientProfileService, never()).saveProfile(any(), any());
+        verify(clientProfileService, never()).saveProfile(any(), any(), any(), any());
     }
 
     @Test
     void protectedEndpoint_withValidToken_reachesController() throws Exception {
         UUID id = UUID.randomUUID();
         when(tokenService.parse("good")).thenReturn(new AuthenticatedUser(id, Role.Client));
-        when(clientProfileService.saveProfile(any(), any()))
-                .thenReturn(new SaveProfileResult(new ClientProfile(id, "Bouw BV", "Eindhoven"), false));
+        when(clientProfileService.saveProfile(any(), any(), any(), any()))
+                .thenReturn(new ClientProfile(id, "Bouw BV", "Eindhoven"));
 
         mockMvc.perform(put("/api/users/{id}/client-profile", id)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer good")
